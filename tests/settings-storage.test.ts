@@ -1,6 +1,23 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { loadSettings, persistedSettings, restoreCredentials, storeCredential } from '../src/config';
+import { loadSettings, persistedSettings, restoreCredentials, storeCredential, vaultAccessKey } from '../src/config';
+
+test('the active vault permission key follows scope and write settings', () => {
+  const settings = loadSettings(null);
+  const original = vaultAccessKey(settings);
+  settings.connections.openrouter.apiKey = 'synthetic-session-key';
+  assert.equal(vaultAccessKey(settings), original);
+  assert.notEqual(vaultAccessKey({...settings, provider:'openrouter'}), original);
+  const redirected = structuredClone(settings);
+  redirected.connections.ollama.baseUrl = 'https://model.example';
+  assert.notEqual(vaultAccessKey(redirected), original);
+  for (const change of [{toolsEnabled:false}, {project:'Novel'}, {excludedFolders:'Archive'}]) {
+    assert.notEqual(vaultAccessKey({...settings, ...change}), original);
+  }
+  const active = settings.skills.find(skill => skill.id === settings.skillId)!;
+  active.canWrite = !active.canWrite;
+  assert.notEqual(vaultAccessKey(settings), original);
+});
 
 test('session keys never survive settings save and reload, without erasing the active connection', () => {
   const settings = loadSettings(null);

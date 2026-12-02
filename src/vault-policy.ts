@@ -11,7 +11,8 @@ function invalidSegment(part: string): boolean {
 
 export function safePath(value: unknown, folder = false): string {
   if (typeof value !== 'string') throw new VaultAccessError('A vault-relative path is required.');
-  const input = value.trim().replace(/\\/g, '/');
+  if (value !== value.trim()) throw new VaultAccessError('Choose a path without surrounding whitespace.');
+  const input = value.replace(/\\/g, '/');
   if (Array.from(value).some(char => char.charCodeAt(0) < 32 || char.charCodeAt(0) === 127))
     throw new VaultAccessError('Vault paths cannot contain control characters.');
   if (!input && folder) return '';

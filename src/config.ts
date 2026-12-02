@@ -68,8 +68,15 @@ export function loadSettings(raw: unknown): Settings {
   };
 }
 
-// Return a separate disk snapshot so session-only credentials remain usable
-// in memory, but cannot be persisted by unrelated settings changes.
+/** Inputs that authorize an in-flight model request to use the vault. */
+export function vaultAccessKey(settings: Settings): string {
+  const skill = settings.skills.find(item => item.id === settings.skillId) ?? settings.skills[0];
+  const connection = settings.connections[settings.provider];
+  return JSON.stringify([settings.project, settings.excludedFolders, settings.toolsEnabled, skill?.id, skill?.canWrite,
+    settings.provider, connection.baseUrl, connection.model]);
+}
+
+// Session-only credentials stay usable in memory when unrelated settings are saved.
 export function persistedSettings(settings: Settings): Settings {
   const data = structuredClone(settings);
   for (const connection of Object.values(data.connections)) connection.apiKey = '';

@@ -4,7 +4,7 @@ A free AI companion in Obsidian’s right sidebar. Connect Ollama, OpenRouter, A
 
 The free Obsidian edition of [MechApe](https://codalanguez.com/mechape/), by Coda Languez. The plugin works independently: no desktop purchase, subscription, activation, or MechApe account is required. Cloud-provider usage fees are separate. A static **Explore MechApe Desktop** link in the plugin promotes the author’s separate paid desktop product; it opens only when clicked.
 
-**Published version: [0.1.11](https://github.com/codalanguez/MechApe-Obsidian/releases/tag/0.1.11).** [View the Community directory listing](https://community.obsidian.md/plugins/mechape). Install manually from [GitHub releases](https://github.com/codalanguez/MechApe-Obsidian/releases). This release is desktop-only, requires Obsidian 1.14.5 or later, and does not include the experimental Image Studio bridge.
+Install the plugin on desktop with Obsidian 1.14.5 or later. Use the [Community directory listing](https://community.obsidian.md/plugins/mechape) or download the three plugin files from the [latest GitHub release](https://github.com/codalanguez/MechApe-Obsidian/releases/latest).
 
 ## Screenshots
 
@@ -73,7 +73,7 @@ Skills are instructions, not executable scripts. Write permission is enforced by
 
 ## Working with notes
 
-Try “Find unfinished tasks in this project” or “Read my outline and suggest improvements.” Tool paths are vault-relative and include the project prefix. Choosing a folder does not automatically read or transmit all its files.
+Try “Find unfinished tasks in this project” or “Read my outline and suggest improvements.” With a write-enabled skill you can also ask MechApe to create an empty subfolder, create a Markdown note inside it, or update an existing note. Review each proposed change in the sidebar workflow. Tool paths are vault-relative and include the project prefix. Choosing a folder does not automatically read or transmit all its files.
 
 Every proposed create/update opens a review dialog. **Apply change** writes; **Reject** leaves the vault unchanged. Creation refuses existing files; updates require a prior read and refuse to overwrite a concurrent edit. Hidden paths, traversal paths, and non-Markdown files are inaccessible. There are no delete, shell, or web-browsing tools.
 

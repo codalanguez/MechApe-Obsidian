@@ -27,7 +27,8 @@ export function currentProject(activeNote: string | undefined, selected: string)
 }
 
 export function newProjectPath(value: string, excluded: string): string {
-  const path = safePath(value, true);
+  // The project picker accepts padding around a typed name. Tool paths must be exact.
+  const path = safePath(value.replace(/^ +| +$/g, ''), true);
   if (!path) throw new Error('Enter a name or vault-relative folder path.');
   if (!allowedProject(path, excluded)) throw new Error('Choose a folder outside the excluded folders.');
   return path;

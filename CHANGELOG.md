@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.1.13
+
+- Review requests to create folders and Markdown notes inside the selected project. MechApe checks the destination again after approval so it preserves entries created while the dialog was open.
+- Filename matches return the note path. Content matches return an excerpt. Changing the active provider, endpoint, model, or vault access settings stops the current chat. Cancelling a pending note read discards its result.
+
 ## 0.1.4
 
 - Use @mechape/core 0.2.0 for all provider adapters and the shared bounded agent loop.

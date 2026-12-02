@@ -10,6 +10,7 @@ function fixture(canWrite = true, review: (change: any) => Promise<boolean> = as
   const files = new Map([['Projects/Alpha.md', '# Alpha\nOriginal'], ['Projects/Beta.md', '# Beta\nA task'], ['Private/Secret.md', 'secret'], ['Elsewhere.md', 'outside']]);
   const vault: VaultAccess = {
     files: () => [...files.keys()].map(path => ({ path })), exists: path => files.has(path),
+    createFolder: async path => { if (files.has(path)) throw new Error('Exists'); files.set(path, ''); },
     read: async path => { if (!files.has(path)) throw new Error('Missing'); return files.get(path)!; },
     create: async (path, content) => { if (files.has(path)) throw new Error('Exists'); files.set(path, content); },
     replace: async (path, before, after) => { if (files.get(path) !== before) throw new Error('Stale'); files.set(path, after); }
@@ -18,6 +19,19 @@ function fixture(canWrite = true, review: (change: any) => Promise<boolean> = as
   const call = async (name: string, args: Record<string, unknown>) => JSON.parse(await tools.execute({ id: '1', name, arguments: args }, new AbortController().signal));
   return { files, tools, call, vault };
 }
+test('empty folders require an approved in-project write and a new destination', async () => {
+  const path = 'Projects/Revisions';
+  assert.equal((await fixture(false).call('create_folder', {path})).status, 'error');
+  const decline = fixture(true, async () => false);
+  assert.equal((await decline.call('create_folder', {path})).status, 'rejected');
+  assert.equal(decline.files.has(path), false);
+  const f = fixture(true, async change => change.folder === true && change.path === path);
+  for (const bad of ['Projects', 'Private/New', 'Projects/.obsidian/New', 'Projects/../New']) {
+    assert.equal((await f.call('create_folder', {path:bad})).status, 'error');
+  }
+  assert.equal((await f.call('create_folder', {path})).status, 'applied');
+  assert.equal((await f.call('create_folder', {path})).status, 'error');
+});
 test('paths reject hidden files, traversal, absolute paths, and non-Markdown', () => {
   for (const path of ['../a.md', 'Projects/../a.md', '.obsidian/a.md', 'C:\\a.md', '/a.md', 'a.txt', 'a//b.md', 'a/.hidden/b.md']) assert.throws(() => safePath(path));
   assert.equal(safePath('Projects\\A.md'), 'Projects/A.md');
@@ -46,6 +60,19 @@ test('project boundary is enforced for listing, search, read and write', async (
   assert.equal((await call('search_notes', { query: 'secret' })).hits.length, 0);
   assert.equal(files.size, 4);
 });
+test('a filename match returns the path without opening that note', async () => {
+  const { call, vault } = fixture();
+  const read = vault.read;
+  vault.read = path => { assert.notEqual(path, 'Projects/Alpha.md'); return read(path); };
+  assert.deepEqual((await call('search_notes', { query: 'Alpha' })).hits, [{ path: 'Projects/Alpha.md' }]);
+  assert.match((await call('search_notes', { query: 'task', offset: 1 })).hits[0].excerpt, /A task/);
+});
+test('a cancelled note read cannot return its contents to the model', async () => {
+  const { tools, vault } = fixture();
+  const controller = new AbortController();
+  vault.read = async () => { controller.abort(); return 'private draft'; };
+  await assert.rejects(tools.execute({ id: '1', name: 'read_note', arguments: { path: 'Projects/Alpha.md' } }, controller.signal), { name: 'AbortError' });
+});
 test('writes require read, approval and matching original; create never overwrites', async () => {
   const { call, files } = fixture();
   assert.equal((await call('update_note', { path: 'Projects/Alpha.md', content: 'new' })).status, 'error');
@@ -60,6 +87,15 @@ test('a rejected change never mutates a note', async () => {
   await call('read_note', { path: 'Projects/Alpha.md' });
   assert.equal((await call('update_note', { path: 'Projects/Alpha.md', content: 'new' })).status, 'rejected');
   assert.equal(files.get('Projects/Alpha.md'), '# Alpha\nOriginal');
+});
+test('a destination created during review is preserved without calling the write adapter', async () => {
+  const path = 'Projects/New.md';
+  const f = fixture(true, async () => { f.files.set(path, 'another edit'); return true; });
+  let writes = 0;
+  f.vault.create = async () => { writes++; };
+  assert.equal((await f.call('create_note', { path, content: 'proposal' })).status, 'error');
+  assert.equal(writes, 0);
+  assert.equal(f.files.get(path), 'another edit');
 });
 test('concurrent edit during review is preserved', async () => {
   const f = fixture(true, async () => { f.files.set('Projects/Alpha.md', 'user edit'); return true; });

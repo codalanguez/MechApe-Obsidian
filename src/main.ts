@@ -1,7 +1,7 @@
 import { safePath, VaultAccessError } from './vault-policy';
 import { objectValue, stringValue } from './validation';
 import { Plugin, ItemView, WorkspaceLeaf, PluginSettingTab, Setting, Modal, Notice, TFile, TFolder, MarkdownRenderer, Platform, type App, type SettingDefinitionItem } from 'obsidian';
-import { loadSettings, persistedSettings, restoreCredentials, storeCredential, PROVIDERS, type Settings, type Provider, type Skill } from './config';
+import { loadSettings, persistedSettings, restoreCredentials, storeCredential, vaultAccessKey, PROVIDERS, type Settings, type Provider, type Skill } from './config';
 import { listModels, type Message } from './providers';
 import { VaultTools, type Change, type VaultAccess } from './vault-tools';
 import { desktopStreamTransport } from './streaming';
@@ -24,7 +24,7 @@ class ReviewModal extends Modal {
   constructor(app: App, private change: Change, private signal: AbortSignal, private resolve: (accepted: boolean) => void) { super(app); }
   onOpen(): void {
     this.modalEl.addClass('mechape-review');
-    this.titleEl.setText(this.change.before === null ? 'Create note' : 'Review note update');
+    this.titleEl.setText(this.change.folder ? 'Create folder' : this.change.before === null ? 'Create note' : 'Review note update');
     this.contentEl.createEl('p', { text: this.change.path, cls: 'mechape-path' });
     if (this.change.before !== null) {
       this.contentEl.createEl('h3', { text: 'Changes (− removed, + added)' });
@@ -35,7 +35,9 @@ class ReviewModal extends Modal {
     if (this.change.before !== null) {
       const before = comparison.createDiv(); before.createEl('h3', { text: 'Current note' }); before.createEl('pre', { text: this.change.before });
     }
-    const after = comparison.createDiv(); after.createEl('h3', { text: 'Proposed note' }); after.createEl('pre', { text: this.change.after });
+    if (!this.change.folder) {
+      const after = comparison.createDiv(); after.createEl('h3', { text: 'Proposed note' }); after.createEl('pre', { text: this.change.after });
+    }
     new Setting(this.contentEl).addButton(b => b.setButtonText('Reject').onClick(() => this.finish(false)))
       .addButton(b => b.setButtonText('Apply change').setCta().onClick(() => this.finish(true)));
     this.signal.addEventListener('abort', this.abort, { once: true });
@@ -50,11 +52,13 @@ class ReviewModal extends Modal {
 
 export default class MechApePlugin extends Plugin {
   settings!: Settings;
+  private accessKey = '';
   selectedFolder?: TFolder;
   history!: HistoryStore;
   historyAvailable = true;
   async onload(): Promise<void> {
     this.settings = loadSettings(await this.loadData() as unknown);
+    this.accessKey = vaultAccessKey(this.settings);
     if (restoreCredentials(this.app.secretStorage, this.settings)) await this.save();
     const historyPath = `${this.manifest.dir}/history.json`;
     this.history = new HistoryStore(json => this.app.vault.adapter.write(historyPath, json));
@@ -89,8 +93,18 @@ export default class MechApePlugin extends Plugin {
     this.addCommand({ id: 'recover-note', name: 'Recover a note', callback: () => { void this.recoverNote(); } });
     this.addSettingTab(new MechApeSettings(this.app, this));
   }
-  onunload(): void { for (const leaf of this.app.workspace.getLeavesOfType(VIEW)) (leaf.view as ChatView).stop(); }
-  async save(): Promise<void> { await this.saveData(persistedSettings(this.settings)); }
+  private stopActiveChats(): void {
+    for (const leaf of this.app.workspace.getLeavesOfType(VIEW)) (leaf.view as ChatView).stop();
+  }
+  onunload(): void { this.stopActiveChats(); }
+  async save(): Promise<void> {
+    const key = vaultAccessKey(this.settings);
+    if (key !== this.accessKey) {
+      this.accessKey = key;
+      this.stopActiveChats();
+    }
+    await this.saveData(persistedSettings(this.settings));
+  }
   async openChat(attach = false): Promise<void> {
     const file = this.app.workspace.getActiveFile();
     let leaf = this.app.workspace.getLeavesOfType(VIEW)[0];
@@ -104,11 +118,18 @@ export default class MechApePlugin extends Plugin {
     const file = (path: string): TFile => { const value = vault.getAbstractFileByPath(path); if (!(value instanceof TFile)) throw new VaultAccessError('The note could not be found in the vault.'); return value; };
     return {
       files: () => vault.getMarkdownFiles(), exists: path => !!vault.getAbstractFileByPath(path),
+      createFolder: async path => { await vault.createFolder(path); },
       read: path => vault.read(file(path)),
       create: async (path, content, signal) => {
         signal?.throwIfAborted();
-        const parts = path.split('/'); parts.pop(); let current = '';
-        for (const part of parts) { signal?.throwIfAborted(); current = current ? current + '/' + part : part; if (!vault.getAbstractFileByPath(current)) await vault.createFolder(current); }
+        let current = '';
+        for (const part of path.split('/').slice(0, -1)) {
+          signal?.throwIfAborted();
+          current = current ? current + '/' + part : part;
+          const parent = vault.getAbstractFileByPath(current);
+          if (!parent) await vault.createFolder(current);
+          else if (!(parent instanceof TFolder)) throw new VaultAccessError('A file occupies the requested parent folder.');
+        }
         signal?.throwIfAborted();
         await vault.create(path, content);
       },
